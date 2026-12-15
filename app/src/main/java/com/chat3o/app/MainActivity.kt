@@ -16,7 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.text.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -185,7 +185,7 @@ fun Chat3OApp(onSpeak: (String, () -> Unit) -> Unit) {
                         navigationIcon = { IconButton(onClick = { drawerOpen = true }) { Icon(Icons.Default.Menu, "Open menu", tint = TextMain) } },
                         title = { Text("Chat3O", color = TextMain, fontWeight = FontWeight.SemiBold, fontSize = 19.sp) },
                         actions = {
-                            IconButton(onClick = { messages.clear(); input = ""; status = "New chat" }) { Icon(Icons.Default.EditSquare, "New chat", tint = TextMain) }
+                            IconButton(onClick = { messages.clear(); input = ""; status = "New chat" }) { Icon(Icons.Default.Create, "New chat", tint = TextMain) }
                             IconButton(onClick = { showSettings = true }) { Icon(Icons.Default.Tune, "Settings", tint = TextMain) }
                         },
                         colors = TopAppBarDefaults.topAppBarColors(containerColor = Ink)
