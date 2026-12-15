@@ -22,10 +22,10 @@ GitHub Actions builds the APK on pushes to `main` and manual workflow dispatch. 
 ## Configure
 Open Settings in Chat3O, enter your Groq API key and the exact chat model ID enabled for your account, then save.
 
-The key is stored in app-private preferences on this device and is not included in the repository. For stronger at-rest protection, encrypted preferences will be added in the next hardening pass. Do not use a personal key on a rooted or untrusted device.
+The key is stored using AndroidX Security EncryptedSharedPreferences backed by Android Keystore on this device. It is never included in the repository. No local-only storage can guarantee protection against a fully compromised/rooted device. Do not use a personal key on a rooted or untrusted device.
 
 ## Voice
-The first version uses Android's installed speech-recognition service for microphone input and Android TextToSpeech for read-aloud. Groq Whisper transcription and Groq speech generation can be added as selectable voice providers in a follow-up.
+The first version uses Android's installed speech-recognition service for microphone input and Android TextToSpeech for read-aloud. This is independent of Groq's audio endpoints; selectable Groq Whisper transcription and Groq TTS are planned for a follow-up.
 
 ## Security
 No backend is used. API requests go directly from the device to Groq over HTTPS. The API key is exposed to the running app and could be extracted by someone with sufficient device access.
