@@ -44,17 +44,27 @@ data class ChatMessage(val role: String, val content: String)
 
 class MainActivity : ComponentActivity() {
     private var tts: TextToSpeech? = null
+    private var speechFinished: (() -> Unit)? = null
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tts = TextToSpeech(this) { status -> if (status == TextToSpeech.SUCCESS) tts?.language = Locale.US }
-        setContent { Chat3OApp(onSpeak = { tts?.speak(it, TextToSpeech.QUEUE_FLUSH, null, "chat3o") }) }
+        tts?.setOnUtteranceProgressListener(object : android.speech.tts.UtteranceProgressListener() {
+            override fun onStart(utteranceId: String?) = Unit
+            override fun onError(utteranceId: String?) { runOnUiThread { speechFinished?.invoke(); speechFinished = null } }
+            override fun onDone(utteranceId: String?) { runOnUiThread { speechFinished?.invoke(); speechFinished = null } }
+        })
+        setContent { Chat3OApp(onSpeak = { text, done ->
+            speechFinished = done
+            tts?.speak(text, TextToSpeech.QUEUE_FLUSH, null, "chat3o")
+                ?: run { speechFinished?.invoke(); speechFinished = null }
+        }) }
     }
-    override fun onDestroy() { tts?.shutdown(); super.onDestroy() }
+    override fun onDestroy() { speechFinished = null; tts?.stop(); tts?.shutdown(); super.onDestroy() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun Chat3OApp(onSpeak: (String) -> Unit) {
+fun Chat3OApp(onSpeak: (String, () -> Unit) -> Unit) {
     val context = LocalContext.current
     val prefs = remember {
         val masterKey = MasterKey.Builder(context).setKeyScheme(MasterKey.KeyScheme.AES256_GCM).build()
@@ -70,11 +80,13 @@ fun Chat3OApp(onSpeak: (String) -> Unit) {
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Ready when you are") }
+    var continuousMode by remember { mutableStateOf(false) }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val scope = rememberCoroutineScope()
+    var recognizedHandler by remember { mutableStateOf<(String) -> Unit>({ input = it }) }
     val speechLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
-        if (!spoken.isNullOrBlank()) input = listOf(input, spoken).filter { it.isNotBlank() }.joinToString(" ")
+        if (!spoken.isNullOrBlank()) recognizedHandler(spoken)
     }
     fun startVoice() {
         if (!SpeechRecognizer.isRecognitionAvailable(context)) { status = "Speech recognition is unavailable on this device"; return }
@@ -97,10 +109,15 @@ fun Chat3OApp(onSpeak: (String) -> Unit) {
             try {
                 val answer = GroqClient(apiKey, model).reply(messages.toList())
                 messages.add(ChatMessage("assistant", answer))
-                status = "Response complete"
+                status = if (continuousMode) "Speaking… then listening again" else "Response complete"
+                if (continuousMode) onSpeak(answer) { if (continuousMode) startVoice() }
             } catch (e: Exception) { messages.add(ChatMessage("assistant", "I couldn't reach Groq: ${e.message ?: "Unknown error"}. Check your connection, API key and model in Settings.")); status = "Request failed" }
             finally { busy = false }
         }
+    }
+    recognizedHandler = { spoken ->
+        if (continuousMode) { input = spoken; send() }
+        else input = listOf(input, spoken).filter { it.isNotBlank() }.joinToString(" ")
     }
     MaterialTheme(colorScheme = darkColorScheme(primary = Cyan, secondary = Violet, background = Ink, surface = Panel)) {
         Scaffold(containerColor = Ink, topBar = {
@@ -113,7 +130,12 @@ fun Chat3OApp(onSpeak: (String) -> Unit) {
             Column(Modifier.background(Ink).navigationBarsPadding().imePadding().padding(horizontal = 14.dp, vertical = 10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth().background(Panel, RoundedCornerShape(24.dp)).padding(horizontal = 14.dp, vertical = 10.dp)) {
                     BasicTextField(value = input, onValueChange = { input = it }, modifier = Modifier.weight(1f).heightIn(min = 28.dp, max = 110.dp), textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 15.sp), cursorBrush = Brush.linearGradient(listOf(Cyan, Violet)), decorationBox = { inner -> if (input.isEmpty()) Text("Message Chat3O…", color = Color(0xFF78849A)); inner() })
-                    IconButton(onClick = { startVoice() }) { Icon(Icons.Default.Mic, "Speak", tint = Cyan) }
+                    IconButton(onClick = { startVoice() }) { Icon(Icons.Default.Mic, "Tap to talk", tint = Cyan) }
+                    IconButton(onClick = {
+                        continuousMode = !continuousMode
+                        if (continuousMode) { status = "Continuous voice started"; startVoice() }
+                        else status = "Continuous voice stopped"
+                    }) { Icon(if (continuousMode) Icons.Default.StopCircle else Icons.Default.GraphicEq, "Continuous voice", tint = if (continuousMode) Violet else Cyan) }
                     IconButton(onClick = { send() }, enabled = !busy && input.isNotBlank()) { Icon(Icons.Default.Send, "Send", tint = if (input.isNotBlank()) Violet else Color.Gray) }
                 }
                 Text(status, color = Color(0xFF68758B), fontSize = 10.sp, modifier = Modifier.padding(start = 12.dp, top = 6.dp))
@@ -141,7 +163,7 @@ fun Chat3OApp(onSpeak: (String) -> Unit) {
                                 Surface(color = if (msg.role == "user") Color(0xFF25203B) else Panel, shape = RoundedCornerShape(16.dp)) {
                                     Text(msg.content, Modifier.padding(14.dp), color = Color(0xFFE7ECF5), fontSize = 14.sp, lineHeight = 21.sp)
                                 }
-                                if (msg.role == "assistant") IconButton(onClick = { onSpeak(msg.content) }) { Icon(Icons.Default.VolumeUp, "Read aloud", tint = Cyan) }
+                                if (msg.role == "assistant") IconButton(onClick = { onSpeak(msg.content) { } }) { Icon(Icons.Default.VolumeUp, "Read aloud", tint = Cyan) }
                             }
                         }
                     }
